@@ -1,7 +1,7 @@
 # mapshoot
 
 Native Web Mercator map images from HERE, OpenStreetMap, CARTO, or XYZ PNG
-tiles, with GeoJSON overlays. Rust CLI and library, rendered on the CPU with
+tiles, with GeoJSON and GPX overlays. Rust CLI and library, rendered on the CPU with
 tiny-skia.
 
 ![Berlin Mitte in four basemap styles with the same GeoJSON overlay](docs/berlin-basemaps.png)
@@ -27,7 +27,7 @@ cargo install --path . --locked   # installs into ~/.cargo/bin
 ```
 
 Rust 1.85+ (2024 edition) and a C toolchain are needed to build. Dependencies:
-tiny-skia, ureq (rustls), serde, serde_json, sha2, ab_glyph, font8x8.
+tiny-skia, ureq (rustls), serde, serde_json, sha2, ab_glyph, font8x8, roxmltree.
 
 ## CLI
 
@@ -40,6 +40,9 @@ mapshoot --center 13.405,52.52 --radius 1500 \
 # Colorful per-feature simplestyle, bounds from GeoJSON, no --style file:
 mapshoot --geojson examples/simplestyle.geojson \
   --width 800 --basemap none -o simplestyle.png
+
+# GPX tracks, routes, and waypoints, framed automatically:
+mapshoot --gpx examples/berlin.gpx --padding 150 -o berlin-gpx.png
 
 # Bbox, OpenStreetMap default:
 mapshoot --bbox 13.37,52.50,13.44,52.54 --output berlin-osm.png
@@ -95,8 +98,8 @@ world is `-180,-85.05112878,180,85.05112878`. `west > east` crosses the
 antimeridian. `--center`/`--radius` builds a spherical box that wraps in longitude
 and clamps at the Mercator limit; radius is 0 < r <= 1,000,000 meters.
 
-`--bbox` or `--center`/`--radius` may be omitted when `--geojson` is given: the
-box then covers the GeoJSON positions over the shortest longitude arc and is
+`--bbox` or `--center`/`--radius` may be omitted when `--geojson` or `--gpx` is
+given: the box then covers the overlay positions over the shortest longitude arc and is
 clamped to the Mercator latitude limit. It also expands to include the rendered
 markers and stroke widths, so graphics are not clipped at the image edge. Empty
 documents and zero-extent data such as a single point need `--padding` or
@@ -132,6 +135,7 @@ columns wrap at the world edge, and overlays project into the same space.
 | `--tile-url` | XYZ only; HTTP(S) URL with `{z}`, `{x}`, `{y}` |
 | `--attribution` | XYZ only; required plain printable ASCII |
 | `--geojson`, `--style` | Overlay data and style file |
+| `--gpx` | GPX file, drawn above `--geojson` |
 
 Logical width and height are 1..8192, and width × height × `--pixel-ratio`² must
 not exceed 64 megapixels. A render uses at most 2048 tile placements and 8 MiB
@@ -193,10 +197,39 @@ Features can override the global style with
 - `stroke`, `stroke-opacity`, `stroke-width` apply to lines and polygon outlines.
 - `fill`, `fill-opacity` apply to polygon interiors.
 
+mapshoot also reads `stroke-dasharray`, an array of 2, 4, 6, or 8 lengths in
+logical pixels (alternating dash and gap, positive sum), for dashed lines and
+polygon outlines.
+
 Simplestyle colors accept `#RGB`, `#RRGGBB`, and both forms without `#`. Values
 that are not specified keep the global style. `title`, `description`, and
 unknown properties are ignored; invalid values for recognized properties are
 errors. Multi geometries inherit the style of their feature.
+
+### GPX
+
+![A recorded walk and a planned route in Berlin Mitte](docs/berlin-gpx.png)
+
+`--gpx` reads GPX 1.0 and 1.1 and converts it to GeoJSON with the styling
+above, so framing, `--padding`, and the antimeridian work the same way. With
+`--geojson`, both are drawn and GPX goes on top.
+
+- **Tracks** (`trk`) are solid lines. Each `trkseg` is its own line: a gap
+  between segments is lost signal or a paused recording and is not bridged.
+- **Routes** (`rte`) are planned paths and are dashed; the points between the
+  first and the last are small dots.
+- **Start and end** of every track and route get large markers lettered **A**
+  and **B** in the path color. On a loop, A is drawn over B.
+- Tracks and routes get a white casing 4 px wider than the line, so they read
+  on light, dark, and satellite basemaps.
+- **Waypoints** (`wpt`) use the global point style.
+- Colors: the first track (or the first route when there are no tracks) uses
+  the `--style` color; later paths cycle through orange, green, purple, teal,
+  amber, and pink. A Garmin `DisplayColor` extension overrides both.
+  `--style` `weight` sets the line width.
+
+Names, descriptions, symbols, elevation, time, and sensor extensions are read
+past but not drawn. Documents with a DTD are rejected.
 
 ## Library
 
@@ -214,6 +247,9 @@ let image = Renderer::default().render(&options)?;
 image.save_png("berlin.png")?;
 ```
 
+`mapshoot::gpx::to_geojson(&text, &style)` converts GPX for `options.geojson`;
+every feature has a `gpx` property naming its role (`casing`, `track`, `route`,
+`route-point`, `waypoint`, `start`, `end`).
 `mapshoot::render(&options)` is the one-shot form; `Renderer` reuses HTTP
 connections. `Renderer::with_cache(cache)` enables persistent tile caching;
 `Cache::system()` uses the defaults above and `Cache::at(path, ttl, max_bytes)`
