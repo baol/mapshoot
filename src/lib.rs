@@ -4,6 +4,7 @@
 //! Tile caching is opt-in through [`Cache`] and [`Renderer::with_cache`].
 mod cache;
 mod geojson;
+pub mod gpx;
 mod tiles;
 
 pub use cache::{Cache, DEFAULT_MAX_BYTES, DEFAULT_TTL};

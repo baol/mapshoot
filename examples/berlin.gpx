@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<gpx version="1.1" creator="mapshoot example"
+     xmlns="http://www.topografix.com/GPX/1/1"
+     xmlns:gpxx="http://www.garmin.com/xmlschemas/GpxExtensions/v3">
+  <metadata>
+    <name>Berlin Mitte walk</name>
+  </metadata>
+  <wpt lat="52.51628" lon="13.37770"><name>Brandenburger Tor</name></wpt>
+  <wpt lat="52.52086" lon="13.40942"><name>Fernsehturm</name></wpt>
+  <wpt lat="52.51912" lon="13.40100"><name>Lustgarten</name></wpt>
+  <rte>
+    <name>Planned detour</name>
+    <rtept lat="52.52250" lon="13.40230"><name>Hackescher Markt</name></rtept>
+    <rtept lat="52.52960" lon="13.40130"><name>Rosenthaler Platz</name></rtept>
+    <rtept lat="52.52640" lon="13.40920"><name>Rosa-Luxemburg-Platz</name></rtept>
+    <rtept lat="52.52700" lon="13.41450"><name>Volksbuehne</name></rtept>
+  </rte>
+  <trk>
+    <name>Recorded walk</name>
+    <trkseg>
+      <trkpt lat="52.51628" lon="13.37770"><ele>34</ele><time>2026-05-01T09:00:00Z</time></trkpt>
+      <trkpt lat="52.51660" lon="13.38200"><ele>34</ele><time>2026-05-01T09:04:00Z</time></trkpt>
+      <trkpt lat="52.51700" lon="13.38700"><ele>35</ele><time>2026-05-01T09:09:00Z</time></trkpt>
+      <trkpt lat="52.51730" lon="13.39200"><ele>35</ele><time>2026-05-01T09:14:00Z</time></trkpt>
+      <trkpt lat="52.51760" lon="13.39600"><ele>36</ele><time>2026-05-01T09:18:00Z</time></trkpt>
+      <trkpt lat="52.51840" lon="13.39850"><ele>36</ele><time>2026-05-01T09:21:00Z</time></trkpt>
+    </trkseg>
+    <trkseg>
+      <trkpt lat="52.51960" lon="13.40350"><ele>37</ele><time>2026-05-01T09:40:00Z</time></trkpt>
+      <trkpt lat="52.52020" lon="13.40650"><ele>37</ele><time>2026-05-01T09:44:00Z</time></trkpt>
+      <trkpt lat="52.52086" lon="13.40942"><ele>38</ele><time>2026-05-01T09:48:00Z</time></trkpt>
+      <trkpt lat="52.52150" lon="13.41150"><ele>38</ele><time>2026-05-01T09:51:00Z</time></trkpt>
+      <trkpt lat="52.52190" lon="13.41320"><ele>38</ele><time>2026-05-01T09:53:00Z</time></trkpt>
+    </trkseg>
+  </trk>
+</gpx>

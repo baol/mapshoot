@@ -1,5 +1,8 @@
 #![forbid(unsafe_code)]
-use mapshoot::{Basemap, Bounds, Cache, DEFAULT_MAX_BYTES, DEFAULT_TTL, Options, Renderer, Style};
+use mapshoot::{
+    Basemap, Bounds, Cache, DEFAULT_MAX_BYTES, DEFAULT_TTL, Options, Renderer, Style, gpx,
+};
+use serde_json::{Value, json};
 use std::{
     collections::BTreeMap,
     io::{ErrorKind, Write},
@@ -11,6 +14,7 @@ const HELP: &str = "\
 Usage: mapshoot --bbox west,south,east,north --output map.png [options]
        mapshoot --center longitude,latitude --radius meters --output map.png
        mapshoot --geojson file.geojson --output map.png [options]
+       mapshoot --gpx track.gpx --output map.png [options]
 
 Basemap:
   --basemap here|osm|carto|xyz|none
@@ -39,8 +43,8 @@ Area:
   --buffer METERS           Expand the box on every side (default: 0)
   --padding METERS          Synonym for --buffer (default: 0)
 
-  --bbox or --center/--radius may be omitted with --geojson; the box then
-  follows the GeoJSON extent and includes marker and stroke graphics.
+  --bbox or --center/--radius may be omitted with --geojson or --gpx; the box
+  then follows the overlay extent and includes marker and stroke graphics.
 
 Image:
   --width N                 Image width (default: 1024)
@@ -60,6 +64,7 @@ Cache:
 
 Overlay and output:
   --geojson FILE            GeoJSON overlay; works with any basemap
+  --gpx FILE                GPX tracks, routes, and waypoints (over --geojson)
   --style FILE              JSON: color, fillColor, weight, opacity, fillOpacity, radius
   --output, -o FILE         PNG output; use - for stdout
   --help, -h                Show help
@@ -113,6 +118,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             "--tile-url",
             "--attribution",
             "--geojson",
+            "--gpx",
             "--style",
             "--width",
             "--height",
@@ -170,9 +176,34 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     if output != "-" && !output.to_ascii_lowercase().ends_with(".png") {
         return Err("only PNG output is supported; use a .png extension or - for stdout".into());
     }
-    let geojson: Option<serde_json::Value> = match values.get("--geojson") {
+    let style = match values.get("--style") {
+        Some(file) => read_json::<Style>("--style", file)?,
+        None => Style::default(),
+    };
+    let geojson: Option<Value> = match values.get("--geojson") {
         Some(file) => Some(read_json("--geojson", file)?),
         None => None,
+    };
+    let gpx: Option<Value> = match values.get("--gpx") {
+        Some(file) => {
+            let text =
+                std::fs::read_to_string(file).map_err(|err| format!("--gpx {file}: {err}"))?;
+            Some(gpx::to_geojson(&text, &style).map_err(|err| format!("--gpx {file}: {err}"))?)
+        }
+        None => None,
+    };
+    let overlay_flag = match (&geojson, &gpx) {
+        (Some(_), Some(_)) => "--geojson/--gpx",
+        (None, Some(_)) => "--gpx",
+        _ => "--geojson",
+    };
+    let geojson = match (geojson, gpx) {
+        (Some(geojson), Some(gpx)) => {
+            let mut features = features(geojson);
+            features.extend(features_of(gpx));
+            Some(json!({"type": "FeatureCollection", "features": features}))
+        }
+        (geojson, gpx) => geojson.or(gpx),
     };
     let buffer_set = values.contains_key("--buffer");
     let padding_set = values.contains_key("--padding");
@@ -215,12 +246,12 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         (None, None, None) => match geojson.as_ref() {
             Some(value) => (
                 Bounds::from_geojson(value, margin).map_err(|err| {
-                    format!("--geojson: {err}; use --padding, --bbox, or --center/--radius")
+                    format!("{overlay_flag}: {err}; use --padding, --bbox, or --center/--radius")
                 })?,
                 true,
             ),
             None => {
-                return Err("provide --bbox, --center with --radius, or --geojson".into());
+                return Err("provide --bbox, --center with --radius, --geojson, or --gpx".into());
             }
         },
     };
@@ -359,13 +390,11 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         return Err("--cache-max-mb must be 1..102400 MB".into());
     }
     options.geojson = geojson;
-    if let Some(file) = values.get("--style") {
-        options.style = read_json::<Style>("--style", file)?;
-    }
+    options.style = style;
     if derived {
         options
             .include_geojson_graphics()
-            .map_err(|err| format!("--geojson: {err}"))?;
+            .map_err(|err| format!("{overlay_flag}: {err}"))?;
     }
     if matches!(options.basemap, Basemap::None) {
         eprintln!(
@@ -429,6 +458,27 @@ fn provider_key(provider: &str) -> Result<String, Box<dyn std::error::Error>> {
         provider.to_ascii_lowercase()
     )
     .into())
+}
+
+/// Features of a GeoJSON document, so documents can be concatenated. A bare
+/// geometry becomes an unstyled feature; anything invalid is kept as is and
+/// reported by the renderer.
+fn features(value: Value) -> Vec<Value> {
+    match value.get("type").and_then(Value::as_str) {
+        Some("FeatureCollection") if value["features"].is_array() => features_of(value),
+        Some("Feature" | "FeatureCollection") => vec![value],
+        _ => vec![json!({"type": "Feature", "properties": null, "geometry": value})],
+    }
+}
+
+fn features_of(collection: Value) -> Vec<Value> {
+    match collection {
+        Value::Object(mut object) => match object.remove("features") {
+            Some(Value::Array(features)) => features,
+            _ => Vec::new(),
+        },
+        _ => Vec::new(),
+    }
 }
 
 fn read_json<T: serde::de::DeserializeOwned>(

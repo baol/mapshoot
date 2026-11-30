@@ -3,11 +3,13 @@ use ab_glyph::{Font, FontArc, PxScale};
 use serde_json::Value;
 use std::sync::OnceLock;
 use tiny_skia::{
-    Color, FillRule, LineCap, LineJoin, Paint, Path, PathBuilder, Pixmap, Rect, Stroke, Transform,
+    Color, FillRule, LineCap, LineJoin, Paint, Path, PathBuilder, Pixmap, Rect, Stroke, StrokeDash,
+    Transform,
 };
 
 const MARKER_SYMBOL_SIZE: f32 = 13.0;
 const GRAPHIC_ANTIALIAS: f32 = 1.0;
+const MAX_DASHES: usize = 8;
 const MARKER_FONT_DATA: &[u8] = include_bytes!("../assets/SpaceGrotesk-Regular.ttf");
 static MARKER_FONT: OnceLock<Option<FontArc>> = OnceLock::new();
 
@@ -31,6 +33,14 @@ pub(crate) struct ShapeStyle {
     weight: f32,
     radius: f32,
     symbol: Option<char>,
+    dash: Option<Dash>,
+}
+
+/// Dash pattern in logical pixels: alternating dash and gap lengths.
+#[derive(Clone, Copy)]
+struct Dash {
+    values: [f32; MAX_DASHES],
+    len: usize,
 }
 
 pub(crate) fn prepare(
@@ -48,6 +58,7 @@ pub(crate) fn prepare(
         weight: style.weight,
         radius: style.radius,
         symbol: None,
+        dash: None,
     };
     let mut shapes = Vec::new();
     if let Some(value) = value {
@@ -121,6 +132,7 @@ struct FeatureStyle {
     stroke_width: Option<f32>,
     fill: Option<[u8; 3]>,
     fill_opacity: Option<f32>,
+    dash: Option<Dash>,
 }
 
 #[derive(Clone, Copy)]
@@ -194,6 +206,7 @@ impl FeatureStyle {
                 "fill-opacity" => {
                     style.fill_opacity = Some(number_property(key, value, 0.0, 1.0)?);
                 }
+                "stroke-dasharray" => style.dash = Some(dash_property(value)?),
                 _ => {}
             }
         }
@@ -229,6 +242,9 @@ impl FeatureStyle {
         if let Some(width) = self.stroke_width {
             style.weight = width;
         }
+        if self.dash.is_some() {
+            style.dash = self.dash;
+        }
         if let Some(rgb) = self.fill {
             set_rgb(&mut style.fill, rgb);
         }
@@ -244,6 +260,28 @@ fn color_property(key: &str, value: &Value) -> Result<[u8; 3]> {
         .as_str()
         .ok_or_else(|| error(format!("properties.{key} must be a color string")))?;
     simple_color(text).map_err(|err| error(format!("properties.{key}: {err}")))
+}
+
+/// `stroke-dasharray`: an even number (2..8) of lengths in logical pixels,
+/// alternating dash and gap, with a positive total.
+fn dash_property(value: &Value) -> Result<Dash> {
+    const MESSAGE: &str = "properties.stroke-dasharray must be an array of 2, 4, 6, or 8 numbers 0..1024 with a positive sum";
+    let items = value.as_array().ok_or_else(|| error(MESSAGE))?;
+    if items.is_empty() || items.len() > MAX_DASHES || items.len() % 2 != 0 {
+        return Err(error(MESSAGE));
+    }
+    let mut dash = Dash {
+        values: [0.0; MAX_DASHES],
+        len: items.len(),
+    };
+    for (slot, item) in dash.values.iter_mut().zip(items) {
+        *slot =
+            number_property("stroke-dasharray", item, 0.0, 1024.0).map_err(|_| error(MESSAGE))?;
+    }
+    if dash.values.iter().sum::<f32>() <= 0.0 {
+        return Err(error(MESSAGE));
+    }
+    Ok(dash)
 }
 
 fn number_property(key: &str, value: &Value, min: f32, max: f32) -> Result<f32> {
@@ -631,6 +669,15 @@ pub(crate) fn draw(
             width: style.weight * ratio as f32,
             line_cap: LineCap::Round,
             line_join: LineJoin::Round,
+            dash: style.dash.and_then(|dash| {
+                StrokeDash::new(
+                    dash.values[..dash.len]
+                        .iter()
+                        .map(|value| value * ratio as f32)
+                        .collect(),
+                    0.0,
+                )
+            }),
             ..Stroke::default()
         };
         // Draw every repetition of the world that overlaps the image, so a
